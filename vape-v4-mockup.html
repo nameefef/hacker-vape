@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Client Optimizer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background:#0a0a0d;
+    font-family:'Inter',-apple-system,system-ui,sans-serif;
+    color:#ddd;
+    overflow:hidden;
+    height:100vh;
+    user-select:none;
+  }
+
+  ::-webkit-scrollbar { width:3px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar-thumb { background:#333; border-radius:3px; }
+
+  /* ===== INJECT STAGE ===== */
+  #stage-inject {
+    position:fixed; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:#0a0a0d; z-index:1000;
+    transition:opacity .7s ease,transform .7s ease;
+  }
+  #stage-inject.hidden { opacity:0; transform:scale(1.06); pointer-events:none; }
+
+  .inj-logo {
+    width:76px; height:76px;
+    background:linear-gradient(135deg,#1e8bc3,#8b5cf6);
+    border-radius:20px; display:flex; align-items:center; justify-content:center;
+    font-size:30px; font-weight:800; color:#fff;
+    margin-bottom:22px;
+    box-shadow:0 0 50px rgba(139,92,246,.25);
+  }
+  .inj-title { font-size:20px; font-weight:600; margin-bottom:4px; }
+  .inj-sub { font-size:12px; color:#666; margin-bottom:28px; }
+  .inj-bar-wrap { width:300px; height:3px; background:#1a1a1f; border-radius:3px; overflow:hidden; margin-bottom:12px; }
+  .inj-bar { height:100%; width:0%; background:linear-gradient(90deg,#1e8bc3,#8b5cf6); border-radius:3px; transition:width .2s; }
+  .inj-status { font-size:11px; color:#555; font-family:'SF Mono','Fira Code',monospace; letter-spacing:.2px; min-height:16px; }
+  .inj-skip { margin-top:30px; background:none; border:1px solid #222; color:#444; padding:7px 20px; border-radius:7px; font-size:11px; cursor:pointer; transition:.2s; }
+  .inj-skip:hover { border-color:#444; color:#888; }
+
+  /* ===== GUI STAGE ===== */
+  #stage-gui {
+    position:fixed; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    background:#0a0a0d;
+    opacity:0; transition:opacity .5s;
+  }
+  #stage-gui.show { opacity:1; }
+
+  /* mc-style grid bg */
+  .gui-bg {
+    position:fixed; inset:0; pointer-events:none; z-index:0;
+    background-image: radial-gradient(rgba(255,255,255,.012) 1px, transparent 1px);
+    background-size:32px 32px;
+  }
+
+  /* ===== TOP BAR ===== */
+  .top-bar {
+    position:fixed; top:0; left:0; right:0; z-index:60;
+    display:flex; align-items:center; gap:14px;
+    padding:8px 20px;
+    background:rgba(10,10,13,.85);
+    backdrop-filter:blur(14px);
+    border-bottom:1px solid rgba(255,255,255,.04);
+  }
+  .top-logo {
+    font-size:13px; font-weight:700;
+    background:linear-gradient(135deg,#1e8bc3,#8b5cf6);
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+    letter-spacing:.5px;
+  }
+  .top-search {
+    flex:1; max-width:200px;
+    background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.06); border-radius:6px;
+    padding:5px 10px; font-size:11px; color:#aaa; outline:none; font-family:inherit;
+  }
+  .top-search:focus { border-color:rgba(139,92,246,.3); color:#ddd; }
+  .top-search::placeholder { color:#444; }
+
+  .top-tabs {
+    display:flex; gap:2px;
+  }
+  .top-tab {
+    padding:5px 14px; font-size:11px; font-weight:500; color:#555;
+    border-radius:5px; cursor:pointer; transition:.15s;
+    letter-spacing:.2px;
+  }
+  .top-tab:hover { color:#999; background:rgba(255,255,255,.03); }
+  .top-tab.active { color:#ddd; background:rgba(139,92,246,.12); }
+
+  .top-right {
+    display:flex; align-items:center; gap:10px;
+    margin-left:auto;
+  }
+  .top-logo-vape {
+    display:flex; align-items:center; gap:5px;
+    font-size:11px; font-weight:700;
+    letter-spacing:.8px;
+    padding:3px 10px;
+    background:rgba(255,255,255,.03);
+    border-radius:5px;
+    border:1px solid rgba(255,255,255,.04);
+  }
+  .top-logo-vape .v-logo {
+    width:auto; height:20px;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .top-logo-vape .v-text {
+    background:linear-gradient(135deg,#1e8bc3,#8b5cf6);
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+    font-size:10px;
+  }
+  .top-logo-vape .v-version {
+    color:#333; font-weight:400; font-size:9px;
+    -webkit-text-fill-color:#333;
+    margin-left:2px;
+  }
+  .top-close {
+    background:none; border:none; color:#333; font-size:15px; cursor:pointer;
+    padding:4px 6px; border-radius:4px; transition:.15s;
+  }
+  .top-close:hover { color:#888; background:rgba(255,255,255,.04); }
+
+  /* ===== CLICK GUI WRAPPER ===== */
+  .click-gui {
+    position:relative; z-index:10;
+    display:flex; gap:6px;
+    font-size:12.5px;
+    margin-top:20px;
+  }
+
+  .panel {
+    width:112px;
+    background:rgba(14,14,20,.94);
+    border:1px solid rgba(255,255,255,.05);
+    border-radius:7px;
+    backdrop-filter:blur(14px);
+    box-shadow:0 12px 48px rgba(0,0,0,.6);
+    overflow:hidden;
+    transition:opacity .2s;
+  }
+  .panel.hidden-panel { display:none; }
+
+  .panel-header {
+    padding:7px 10px;
+    font-size:10px; font-weight:600;
+    text-transform:uppercase; letter-spacing:.7px;
+    color:#fff;
+    background:rgba(255,255,255,.035);
+    border-bottom:1px solid rgba(255,255,255,.04);
+    cursor:grab;
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  .panel-header:active { cursor:grabbing; }
+  .panel-header .keybadge {
+    font-size:8px; color:#444; background:rgba(255,255,255,.04);
+    padding:1px 5px; border-radius:3px; font-weight:400; text-transform:none;
+    letter-spacing:0;
+  }
+
+  .module {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:6px 10px;
+    border-bottom:1px solid rgba(255,255,255,.02);
+    cursor:pointer;
+    transition:background .1s;
+    position:relative;
+  }
+  .module:last-child { border-bottom:none; }
+  .module:hover { background:rgba(255,255,255,.03); }
+
+  .module .mlabel {
+    font-size:11.5px; font-weight:400; letter-spacing:.1px;
+    display:flex; align-items:center; gap:5px;
+  }
+  .module .mlabel .keybind {
+    font-size:8px; color:#3a3a3a; background:rgba(255,255,255,.03);
+    padding:0 4px; border-radius:2px;
+    font-weight:500;
+  }
+  .module.disabled .mlabel { color:#333; }
+  .module.disabled .mlabel .keybind { color:#222; }
+
+  .toggle {
+    width:26px; height:13px;
+    border-radius:9px; background:#1a1a1f;
+    position:relative; flex-shrink:0;
+    transition:background .2s;
+  }
+  .toggle.on { background:linear-gradient(135deg,#1e8bc3,#8b5cf6); }
+  .toggle::after {
+    content:''; position:absolute; top:1.5px; left:1.5px;
+    width:10px; height:10px; border-radius:50%;
+    background:#444; transition:.2s;
+  }
+  .toggle.on::after { left:14.5px; background:#fff; }
+
+  /* ===== SUB-OPTIONS (expandable) ===== */
+  .sub-options {
+    display:none;
+    padding:4px 10px 8px;
+    border-bottom:1px solid rgba(255,255,255,.02);
+    background:rgba(0,0,0,.15);
+  }
+  .sub-options.open { display:block; }
+
+  .sub-row {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:3px 0;
+  }
+  .sub-label { font-size:10px; color:#666; }
+  .sub-value { font-size:10px; color:#888; font-family:'SF Mono',monospace; }
+
+  .sub-slider-track {
+    width:100%; height:2px; background:#1a1a1f; border-radius:2px;
+    margin:4px 0; position:relative; cursor:pointer;
+  }
+  .sub-slider-fill {
+    height:100%; background:linear-gradient(90deg,#1e8bc3,#8b5cf6);
+    border-radius:2px; pointer-events:none;
+  }
+
+  .sub-mode {
+    display:flex; flex-wrap:wrap; gap:3px; margin-top:3px;
+  }
+  .sub-mode-item {
+    padding:2px 7px; font-size:9px; border-radius:3px;
+    background:rgba(255,255,255,.04); color:#555;
+    cursor:pointer; transition:.1s;
+  }
+  .sub-mode-item:hover { background:rgba(255,255,255,.07); }
+  .sub-mode-item.active { background:rgba(139,92,246,.15); color:#c4b5fd; }
+
+  /* ===== COLOR ROW ===== */
+  .color-row {
+    display:flex; gap:3px; align-items:center;
+    padding:5px 10px 6px;
+    border-bottom:1px solid rgba(255,255,255,.02);
+  }
+  .color-dot {
+    width:11px; height:11px; border-radius:50%;
+    border:1px solid rgba(255,255,255,.05);
+    cursor:pointer; transition:transform .12s;
+  }
+  .color-dot:hover { transform:scale(1.2); }
+  .color-dot.active { border-color:#fff; box-shadow:0 0 8px rgba(139,92,246,.35); }
+
+  /* ===== ARRAY LIST (server list) ===== */
+  .array-list { padding:3px 10px 7px; border-bottom:1px solid rgba(255,255,255,.02); }
+  .array-item {
+    display:flex; align-items:center; gap:5px;
+    padding:2px 0; font-size:10.5px; color:#555; cursor:pointer;
+  }
+  .array-item.on { color:#ccc; }
+  .array-item .cb {
+    width:7px; height:7px; border-radius:2px;
+    border:1px solid #333; flex-shrink:0;
+  }
+  .array-item.on .cb { background:#8b5cf6; border-color:#8b5cf6; }
+
+  /* ===== RIGHT-CLICK CONTEXT MENU ===== */
+  .ctx-menu {
+    display:none;
+    position:fixed; z-index:200;
+    background:rgba(16,16,24,.96);
+    border:1px solid rgba(255,255,255,.06);
+    border-radius:6px;
+    backdrop-filter:blur(14px);
+    min-width:130px;
+    box-shadow:0 8px 32px rgba(0,0,0,.5);
+    padding:3px 0;
+  }
+  .ctx-menu.show { display:block; }
+  .ctx-item {
+    padding:6px 14px; font-size:11px; color:#999;
+    cursor:pointer; transition:.1s;
+  }
+  .ctx-item:hover { background:rgba(255,255,255,.05); color:#ddd; }
+  .ctx-divider { height:1px; background:rgba(255,255,255,.04); margin:3px 8px; }
+
+  /* ===== ARRAYLIST (HUD) ===== */
+  .hud-arraylist {
+    position:fixed; top:52px; right:16px; z-index:5;
+    text-align:right;
+    pointer-events:none;
+  }
+  .hud-arraylist .al-item {
+    font-size:12px; font-weight:500; padding:2px 0;
+    color:rgba(255,255,255,.6);
+    letter-spacing:.2px;
+    animation:alFade .2s;
+  }
+  .hud-arraylist .al-item .al-dot {
+    display:inline-block; width:5px; height:5px;
+    border-radius:50%; margin-left:6px; vertical-align:middle;
+    background:#8b5cf6;
+  }
+  @keyframes alFade { from{opacity:0;transform:translateX(6px)} to{opacity:1;transform:translateX(0)} }
+
+  /* ===== WATERMARK ===== */
+  .hud-watermark {
+    position:fixed; bottom:18px; left:18px; z-index:3;
+    font-size:10px; color:rgba(255,255,255,.04); font-weight:500;
+    letter-spacing:1px;
+  }
+
+  /* ===== INFO BAR ===== */
+  .info-bar {
+    position:fixed; bottom:18px; left:50%; transform:translateX(-50%);
+    font-size:10px; color:#2a2a2a;
+    font-family:'SF Mono',monospace; letter-spacing:.4px;
+    z-index:5; background:rgba(0,0,0,.4); padding:5px 16px;
+    border-radius:5px; backdrop-filter:blur(6px); border:1px solid rgba(255,255,255,.025);
+  }
+  .info-bar span { color:#444; }
+
+  /* responsive: collapse on small */
+  @media(max-width:700px) {
+    .click-gui { flex-wrap:wrap; justify-content:center; }
+    .panel { width:100px; }
+    .top-bar { flex-wrap:wrap; gap:8px; }
+    .top-search { max-width:140px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== STAGE 1: INJECT ===== -->
+<div id="stage-inject">
+  <div class="inj-logo">VO</div>
+  <div class="inj-title">Client Optimizer</div>
+  <div class="inj-sub">正在注入到 Minecraft 1.8.9 · Forge 1.8.9</div>
+  <div class="inj-bar-wrap"><div class="inj-bar" id="inj-bar"></div></div>
+  <div class="inj-status" id="inj-status">正在初始化 ClassTransformer...</div>
+  <button class="inj-skip" id="inj-skip">跳过 →</button>
+</div>
+
+<!-- ===== STAGE 2: GUI ===== -->
+<div id="stage-gui">
+  <div class="gui-bg"></div>
+
+  <!-- TOP BAR -->
+  <div class="top-bar">
+    <div class="top-logo">▲ Client Optimizer</div>
+    <input class="top-search" placeholder="Search modules..." id="search-input">
+    <div class="top-tabs" id="tab-bar">
+      <div class="top-tab active" data-tab="combat">Combat</div>
+      <div class="top-tab" data-tab="visual">Visual</div>
+      <div class="top-tab" data-tab="movement">Movement</div>
+      <div class="top-tab" data-tab="world">World</div>
+      <div class="top-tab" data-tab="exploit">Exploit</div>
+      <div class="top-tab" data-tab="misc">Misc</div>
+      <div class="top-tab" data-tab="profiles">Profiles</div>
+    </div>
+    <div class="top-right">
+      <button class="top-close" id="top-close">✕</button>
+      <div class="top-logo-vape">
+        <div class="v-logo">
+          <img src="vape-v4-logo.jpg" alt="VAPE" style="height:20px;width:auto;display:block;">
+        </div>
+        <span class="v-text">VAPE</span><span class="v-version">v4.2.1</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD: ArrayList (right) -->
+  <div class="hud-arraylist" id="hud-arraylist"></div>
+
+  <!-- CLICK GUI -->
+  <div class="click-gui" id="click-gui">
+
+    <!-- ===== PANEL: Combat ===== -->
+    <div class="panel" data-tab="combat">
+      <div class="panel-header">Combat <span class="keybadge">B</span></div>
+      <div class="module on" data-mod="killaura"><span class="mlabel">KillAura<span class="keybind">R</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="killaura">
+        <div class="sub-row"><span class="sub-label">Range</span><span class="sub-value" id="va-kr">4.2</span></div>
+        <div class="sub-slider-track" data-var="kr" data-min="3.0" data-max="6.0" data-step="0.1"><div class="sub-slider-fill" style="width:40%"></div></div>
+        <div class="sub-row"><span class="sub-label">CPS</span><span class="sub-value" id="va-kc">14</span></div>
+        <div class="sub-slider-track" data-var="kc" data-min="8" data-max="20" data-step="1"><div class="sub-slider-fill" style="width:50%"></div></div>
+        <div class="sub-mode"><span class="sub-mode-item">Single</span><span class="sub-mode-item active">Switch</span><span class="sub-mode-item">Multi</span></div>
+        <div class="sub-row" style="margin-top:4px"><span class="sub-label">Autoblock</span><span class="sub-value" style="color:#666;">Off</span></div>
+      </div>
+      <div class="module on" data-mod="aimassist"><span class="mlabel">AimAssist<span class="keybind">LC</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="aimassist">
+        <div class="sub-row"><span class="sub-label">Speed</span><span class="sub-value">8.5</span></div>
+        <div class="sub-slider-track" data-min="1" data-max="20" data-step="0.5"><div class="sub-slider-fill" style="width:47%"></div></div>
+        <div class="sub-row"><span class="sub-label">FOV</span><span class="sub-value">180</span></div>
+        <div class="sub-slider-track" data-min="30" data-max="360" data-step="5"><div class="sub-slider-fill" style="width:50%"></div></div>
+      </div>
+      <div class="module on" data-mod="velocity"><span class="mlabel">Velocity<span class="keybind">V</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="velocity">
+        <div class="sub-row"><span class="sub-label">Horizontal</span><span class="sub-value">0%</span></div>
+        <div class="sub-slider-track" data-min="0" data-max="100" data-step="5"><div class="sub-slider-fill" style="width:0%"></div></div>
+        <div class="sub-row"><span class="sub-label">Vertical</span><span class="sub-value">0%</span></div>
+        <div class="sub-slider-track" data-min="0" data-max="100" data-step="5"><div class="sub-slider-fill" style="width:0%"></div></div>
+        <div class="sub-mode"><span class="sub-mode-item active">Cancel</span><span class="sub-mode-item">Reduce</span><span class="sub-mode-item">Reverse</span></div>
+      </div>
+      <div class="module on" data-mod="reach"><span class="mlabel">Reach<span class="keybind">G</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="reach">
+        <div class="sub-row"><span class="sub-label">Reach</span><span class="sub-value">3.35</span></div>
+        <div class="sub-slider-track" data-min="3.0" data-max="4.5" data-step="0.05"><div class="sub-slider-fill" style="width:23%"></div></div>
+        <div class="sub-row"><span class="sub-label">Miss Chance</span><span class="sub-value">10%</span></div>
+        <div class="sub-slider-track" data-min="0" data-max="50" data-step="5"><div class="sub-slider-fill" style="width:20%"></div></div>
+      </div>
+      <div class="module on" data-mod="autoclicker"><span class="mlabel">AutoClicker<span class="keybind">C</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="autoclicker">
+        <div class="sub-row"><span class="sub-label">Min CPS</span><span class="sub-value">10</span></div>
+        <div class="sub-slider-track" data-min="6" data-max="20" data-step="1"><div class="sub-slider-fill" style="width:30%"></div></div>
+        <div class="sub-row"><span class="sub-label">Max CPS</span><span class="sub-value">14</span></div>
+        <div class="sub-slider-track" data-min="8" data-max="30" data-step="1"><div class="sub-slider-fill" style="width:28%"></div></div>
+        <div class="sub-mode"><span class="sub-mode-item active">Left</span><span class="sub-mode-item">Right</span><span class="sub-mode-item">Both</span></div>
+      </div>
+      <div class="module" data-mod="antibot"><span class="mlabel">AntiBot<span class="keybind">K</span></span><span class="toggle"></span></div>
+      <div class="module" data-mod="wtap"><span class="mlabel">WTap<span class="keybind">F</span></span><span class="toggle"></span></div>
+      <div class="module disabled" data-mod="backtrack"><span class="mlabel">BackTrack<span class="keybind">N</span></span><span class="toggle"></span></div>
+    </div>
+
+    <!-- ===== PANEL: Visual ===== -->
+    <div class="panel" data-tab="visual">
+      <div class="panel-header">Visual <span class="keybadge">V</span></div>
+      <div class="module on" data-mod="esp"><span class="mlabel">ESP<span class="keybind">U</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="esp">
+        <div class="color-row"><div class="color-dot active" style="background:#1e8bc3"></div><div class="color-dot" style="background:#8b5cf6"></div><div class="color-dot" style="background:#ef4444"></div><div class="color-dot" style="background:#22c55e"></div><div class="color-dot" style="background:#eab308"></div><div class="color-dot" style="background:#f97316"></div><div class="color-dot" style="background:#fff"></div></div>
+        <div class="sub-mode"><span class="sub-mode-item active">2D Box</span><span class="sub-mode-item">3D Box</span><span class="sub-mode-item">Health</span></div>
+      </div>
+      <div class="module on" data-mod="chams"><span class="mlabel">Chams<span class="keybind">J</span></span><span class="toggle on"></span></div>
+      <div class="module on" data-mod="nofov"><span class="mlabel">NoFOV<span class="keybind">O</span></span><span class="toggle on"></span></div>
+      <div class="module" data-mod="nametags"><span class="mlabel">NameTags<span class="keybind">Y</span></span><span class="toggle"></span></div>
+      <div class="sub-options" data-mod-opt="nametags">
+        <div class="color-row"><div class="color-dot active" style="background:#8b5cf6"></div><div class="color-dot" style="background:#22c55e"></div><div class="color-dot" style="background:#ef4444"></div></div>
+      </div>
+      <div class="module on" data-mod="tracers"><span class="mlabel">Tracers<span class="keybind">T</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="tracers">
+        <div class="sub-row"><span class="sub-label">Thickness</span><span class="sub-value">1.5</span></div>
+        <div class="sub-slider-track" data-min="0.5" data-max="4" data-step="0.5"><div class="sub-slider-fill" style="width:33%"></div></div>
+      </div>
+      <div class="module" data-mod="animations"><span class="mlabel">Animations<span class="keybind">P</span></span><span class="toggle"></span></div>
+      <div class="sub-options" data-mod-opt="animations">
+        <div class="sub-mode"><span class="sub-mode-item active">Swing</span><span class="sub-mode-item">Exhibition</span><span class="sub-mode-item">Push</span><span class="sub-mode-item">Remix</span></div>
+      </div>
+      <div class="module on" data-mod="brightness"><span class="mlabel">Brightness<span class="keybind">B</span></span><span class="toggle on"></span></div>
+    </div>
+
+    <!-- ===== PANEL: Movement ===== -->
+    <div class="panel" data-tab="movement">
+      <div class="panel-header">Movement <span class="keybadge">M</span></div>
+      <div class="module on" data-mod="speed"><span class="mlabel">Speed<span class="keybind">F</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="speed">
+        <div class="sub-row"><span class="sub-label">Speed</span><span class="sub-value">1.12</span></div>
+        <div class="sub-slider-track" data-min="0.5" data-max="2.5" data-step="0.05"><div class="sub-slider-fill" style="width:31%"></div></div>
+        <div class="sub-mode"><span class="sub-mode-item">BHop</span><span class="sub-mode-item active">Ground</span><span class="sub-mode-item">Hypixel</span><span class="sub-mode-item">Verus</span></div>
+      </div>
+      <div class="module" data-mod="flight"><span class="mlabel">Flight<span class="keybind">G</span></span><span class="toggle"></span></div>
+      <div class="sub-options" data-mod-opt="flight">
+        <div class="sub-row"><span class="sub-label">Speed</span><span class="sub-value">2.0</span></div>
+        <div class="sub-slider-track" data-min="0.5" data-max="8" data-step="0.25"><div class="sub-slider-fill" style="width:20%"></div></div>
+        <div class="sub-mode"><span class="sub-mode-item active">Creative</span><span class="sub-mode-item">Vanilla</span><span class="sub-mode-item">Motion</span></div>
+      </div>
+      <div class="module on" data-mod="sprint"><span class="mlabel">Sprint<span class="keybind">H</span></span><span class="toggle on"></span></div>
+      <div class="module" data-mod="noslow"><span class="mlabel">NoSlow<span class="keybind">L</span></span><span class="toggle"></span></div>
+      <div class="module on" data-mod="step"><span class="mlabel">Step<span class="keybind">Z</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="step">
+        <div class="sub-row"><span class="sub-label">Height</span><span class="sub-value">1.5</span></div>
+        <div class="sub-slider-track" data-min="0.5" data-max="2.5" data-step="0.25"><div class="sub-slider-fill" style="width:50%"></div></div>
+      </div>
+      <div class="module" data-mod="invmove"><span class="mlabel">InvMove<span class="keybind">I</span></span><span class="toggle"></span></div>
+      <div class="module disabled" data-mod="blink"><span class="mlabel">Blink<span class="keybind">B</span></span><span class="toggle"></span></div>
+      <div class="module disabled" data-mod="spider"><span class="mlabel">Spider<span class="keybind">S</span></span><span class="toggle"></span></div>
+    </div>
+
+    <!-- ===== PANEL: World ===== -->
+    <div class="panel" data-tab="world">
+      <div class="panel-header">World <span class="keybadge">W</span></div>
+      <div class="module on" data-mod="scaffold"><span class="mlabel">Scaffold<span class="keybind">Q</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="scaffold">
+        <div class="sub-row"><span class="sub-label">Delay</span><span class="sub-value">65ms</span></div>
+        <div class="sub-slider-track" data-min="0" data-max="200" data-step="5"><div class="sub-slider-fill" style="width:33%"></div></div>
+        <div class="sub-mode"><span class="sub-mode-item active">Normal</span><span class="sub-mode-item">Hypixel</span><span class="sub-mode-item">Telly</span></div>
+        <div class="sub-row" style="margin-top:4px"><span class="sub-label">Sprint</span><span class="sub-value" style="color:#666;">Jump</span></div>
+      </div>
+      <div class="module on" data-mod="nofall"><span class="mlabel">NoFall<span class="keybind">X</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="nofall">
+        <div class="sub-mode"><span class="sub-mode-item active">Packet</span><span class="sub-mode-item">Ground</span><span class="sub-mode-item">Verus</span></div>
+      </div>
+      <div class="module" data-mod="cheststeal"><span class="mlabel">ChestSteal<span class="keybind">D</span></span><span class="toggle"></span></div>
+      <div class="sub-options" data-mod-opt="cheststeal">
+        <div class="sub-row"><span class="sub-label">Delay</span><span class="sub-value">90ms</span></div>
+        <div class="sub-slider-track" data-min="0" data-max="500" data-step="10"><div class="sub-slider-fill" style="width:18%"></div></div>
+      </div>
+      <div class="module" data-mod="antivoid"><span class="mlabel">AntiVoid<span class="keybind">N</span></span><span class="toggle"></span></div>
+      <div class="module on" data-mod="fastplace"><span class="mlabel">FastPlace<span class="keybind">F</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="fastplace">
+        <div class="sub-row"><span class="sub-label">Delay</span><span class="sub-value">0ms</span></div>
+        <div class="sub-slider-track" data-min="0" data-max="100" data-step="5"><div class="sub-slider-fill" style="width:0%"></div></div>
+      </div>
+      <div class="module" data-mod="nuker"><span class="mlabel">Nuker<span class="keybind">H</span></span><span class="toggle"></span></div>
+      <div class="module" data-mod="timer"><span class="mlabel">Timer<span class="keybind">T</span></span><span class="toggle"></span></div>
+      <div class="sub-options" data-mod-opt="timer">
+        <div class="sub-row"><span class="sub-label">Speed</span><span class="sub-value">1.2</span></div>
+        <div class="sub-slider-track" data-min="0.5" data-max="5" data-step="0.1"><div class="sub-slider-fill" style="width:16%"></div></div>
+      </div>
+
+      <div class="array-list"><div class="array-item on"><span class="cb"></span> Hypixel</div><div class="array-item on"><span class="cb"></span> Minemen</div><div class="array-item"><span class="cb"></span> PvP Land</div><div class="array-item on"><span class="cb"></span> VeltPvP</div><div class="array-item"><span class="cb"></span> Lunar</div><div class="array-item"><span class="cb"></span> Badlion</div></div>
+    </div>
+
+    <!-- ===== PANEL: Exploit ===== -->
+    <div class="panel hidden-panel" data-tab="exploit">
+      <div class="panel-header">Exploit <span class="keybadge">E</span></div>
+      <div class="module" data-mod="disabler"><span class="mlabel">Disabler<span class="keybind">Y</span></span><span class="toggle"></span></div>
+      <div class="sub-options" data-mod-opt="disabler">
+        <div class="sub-mode"><span class="sub-mode-item active">Watchdog</span><span class="sub-mode-item">NCP</span><span class="sub-mode-item">AAC</span><span class="sub-mode-item">Vulcan</span></div>
+      </div>
+      <div class="module disabled" data-mod="verus"><span class="mlabel">Verus<span class="keybind">V</span></span><span class="toggle"></span></div>
+      <div class="module" data-mod="flagblock"><span class="mlabel">FlagBlock<span class="keybind">F</span></span><span class="toggle"></span></div>
+      <div class="module disabled" data-mod="lagswitch"><span class="mlabel">LagSwitch<span class="keybind">M</span></span><span class="toggle"></span></div>
+      <div class="module" data-mod="ghosthand"><span class="mlabel">GhostHand<span class="keybind">L</span></span><span class="toggle"></span></div>
+      <div class="module" data-mod="phase"><span class="mlabel">Phase<span class="keybind">P</span></span><span class="toggle"></span></div>
+      <div class="module disabled" data-mod="crash"><span class="mlabel">Crash<span class="keybind">C</span></span><span class="toggle"></span></div>
+    </div>
+
+    <!-- ===== PANEL: Misc ===== -->
+    <div class="panel hidden-panel" data-tab="misc">
+      <div class="panel-header">Misc <span class="keybadge">I</span></div>
+      <div class="module on" data-mod="keystrokes"><span class="mlabel">Keystrokes<span class="keybind">K</span></span><span class="toggle on"></span></div>
+      <div class="module" data-mod="autotool"><span class="mlabel">AutoTool<span class="keybind">A</span></span><span class="toggle"></span></div>
+      <div class="module on" data-mod="autopot"><span class="mlabel">AutoPot<span class="keybind">P</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="autopot">
+        <div class="sub-row"><span class="sub-label">Health</span><span class="sub-value">65%</span></div>
+        <div class="sub-slider-track" data-min="20" data-max="100" data-step="5"><div class="sub-slider-fill" style="width:56%"></div></div>
+      </div>
+      <div class="module on" data-mod="antidesync"><span class="mlabel">AntiDesync<span class="keybind">D</span></span><span class="toggle on"></span></div>
+      <div class="module" data-mod="staffdetect"><span class="mlabel">StaffDetect<span class="keybind">S</span></span><span class="toggle"></span></div>
+      <div class="module" data-mod="autoarmor"><span class="mlabel">AutoArmor<span class="keybind">R</span></span><span class="toggle"></span></div>
+      <div class="module on" data-mod="regen"><span class="mlabel">Regen<span class="keybind">Z</span></span><span class="toggle on"></span></div>
+      <div class="sub-options" data-mod-opt="regen">
+        <div class="sub-row"><span class="sub-label">Delay</span><span class="sub-value">250ms</span></div>
+        <div class="sub-slider-track" data-min="50" data-max="2000" data-step="50"><div class="sub-slider-fill" style="width:10%"></div></div>
+      </div>
+      <div class="module" data-mod="spammer"><span class="mlabel">Spammer<span class="keybind">M</span></span><span class="toggle"></span></div>
+      <div class="module disabled" data-mod="derp"><span class="mlabel">Derp<span class="keybind">E</span></span><span class="toggle"></span></div>
+    </div>
+
+    <!-- ===== PANEL: Profiles ===== -->
+    <div class="panel hidden-panel" data-tab="profiles">
+      <div class="panel-header">Profiles <span class="keybadge">P</span></div>
+      <div class="module on" style="cursor:default"><span class="mlabel">Default</span><span class="toggle on"></span></div>
+      <div class="module on" style="cursor:default"><span class="mlabel">Hypixel</span><span class="toggle on"></span></div>
+      <div class="module" style="cursor:default"><span class="mlabel">Minemen</span><span class="toggle"></span></div>
+      <div class="module" style="cursor:default"><span class="mlabel">Practice</span><span class="toggle"></span></div>
+      <div class="module" style="cursor:default"><span class="mlabel">Blatant</span><span class="toggle"></span></div>
+      <div class="module" style="cursor:default"><span class="mlabel">Legit</span><span class="toggle"></span></div>
+      <div class="module" style="cursor:default"><span class="mlabel">+ New Profile</span></div>
+    </div>
+
+  </div><!-- /click-gui -->
+
+  <div class="info-bar"><span>▼</span> Right-click module → bind · <span>RSHIFT</span> Close · <span>SCROLL</span> Expand</div>
+  <div class="hud-watermark">CLIENT OPTIMIZER v4.2.1</div>
+</div>
+
+<!-- ===== CONTEXT MENU (Right-click) ===== -->
+<div class="ctx-menu" id="ctx-menu">
+  <div class="ctx-item" data-ctx="toggle">Toggle</div>
+  <div class="ctx-item" data-ctx="bind">Set Keybind...</div>
+  <div class="ctx-item" data-ctx="expand">Expand Settings</div>
+  <div class="ctx-divider"></div>
+  <div class="ctx-item" data-ctx="reload">Reload Config</div>
+  <div class="ctx-item" data-ctx="reset">Reset Module</div>
+</div>
+
+<script>
+(function(){
+  // ========== STAGE 1: INJECT ==========
+  const stInject = document.getElementById('stage-inject');
+  const stGui    = document.getElementById('stage-gui');
+  const injBar   = document.getElementById('inj-bar');
+  const injStat  = document.getElementById('inj-status');
+
+  const statuses = [
+    ['正在初始化 ClassTransformer...',2],
+    ['正在扫描 Java 运行时环境...',4],
+    ['正在定位 JVM 进程...',7],
+    ['找到 Minecraft 进程 (PID 48291)',12],
+    ['正在建立 JNI 钩子...',18],
+    ['正在注入 Agent 库...',25],
+    ['正在绕过安全策略...',32],
+    ['正在注册 Transformer...',40],
+    ['正在映射混淆名 (MCP → SRG → Notch)...',48],
+    ['正在加载模块系统...',56],
+    ['正在注册监听器...',63],
+    ['模块 killaura 注册完成',70],
+    ['模块 velocity 注册完成',77],
+    ['模块 scaffold 注册完成',83],
+    ['GUI 系统初始化完成',89],
+    ['伪造型渲染层加载完成',94],
+    ['Client Optimizer v4 已就绪',100],
+  ];
+
+  let si = 0, interval;
+  function tick() {
+    if (si >= statuses.length) { clearInterval(interval); setTimeout(showGui,350); return; }
+    injStat.textContent = statuses[si][0];
+    injBar.style.width = statuses[si][1] + '%';
+    si++;
+  }
+  interval = setInterval(tick, 320);
+
+  document.getElementById('inj-skip').addEventListener('click',()=>{
+    clearInterval(interval);
+    injBar.style.width='100%';
+    injStat.textContent='Client Optimizer v4 已就绪 ✓';
+    setTimeout(showGui,250);
+  });
+
+  function showGui() {
+    stInject.classList.add('hidden');
+    stGui.classList.add('show');
+    updateArrayList();
+  }
+
+  // ========== TOP BAR: TABS ==========
+  const tabBar = document.getElementById('tab-bar');
+  tabBar.addEventListener('click', e => {
+    const tab = e.target.closest('.top-tab');
+    if (!tab) return;
+    document.querySelectorAll('.top-tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    const name = tab.dataset.tab;
+    document.querySelectorAll('.panel').forEach(p => {
+      if (p.dataset.tab === name) { p.classList.remove('hidden-panel'); }
+      else { p.classList.add('hidden-panel'); }
+    });
+  });
+
+  // ========== SEARCH ==========
+  const searchInput = document.getElementById('search-input');
+  searchInput.addEventListener('input', () => {
+    const q = searchInput.value.toLowerCase().trim();
+    document.querySelectorAll('.module').forEach(m => {
+      const label = m.querySelector('.mlabel')?.textContent?.toLowerCase() || '';
+      m.style.display = (!q || label.includes(q)) ? '' : 'none';
+    });
+  });
+
+  // ========== TOGGLE MODULES ==========
+  const gui = document.getElementById('click-gui');
+  gui.addEventListener('click', e => {
+    const mod = e.target.closest('.module');
+    if (!mod || mod.classList.contains('disabled')) return;
+    // Don't toggle if clicking slider or sub-mode
+    if (e.target.closest('.sub-slider-track') || e.target.closest('.sub-mode-item') || e.target.closest('.color-dot')) return;
+
+    const isOn = mod.classList.toggle('on');
+    const tog = mod.querySelector('.toggle');
+    if (tog) tog.classList.toggle('on', isOn);
+    updateArrayList();
+  });
+
+  // ========== EXPAND SUB-OPTIONS (click module) ==========
+  gui.addEventListener('dblclick', e => {
+    const mod = e.target.closest('.module');
+    if (!mod || mod.classList.contains('disabled')) return;
+    const name = mod.dataset.mod;
+    if (!name) return;
+    const sub = document.querySelector(`.sub-options[data-mod-opt="${name}"]`);
+    if (!sub) return;
+    sub.classList.toggle('open');
+  });
+
+  // ========== SLIDERS ==========
+  function applySlider(fill, track, e) {
+    const rect = track.getBoundingClientRect();
+    let pct = (e.clientX - rect.left) / rect.width;
+    pct = Math.max(0, Math.min(1, pct));
+    fill.style.width = (pct * 100) + '%';
+
+    // update value display
+    const row = track.closest('.sub-options') || track.parentElement;
+    const min = parseFloat(track.dataset.min || 0);
+    const max = parseFloat(track.dataset.max || 100);
+    const step = parseFloat(track.dataset.step || 1);
+    let val = min + (max - min) * pct;
+    val = Math.round(val / step) * step;
+    val = Math.round(val * 100) / 100;
+
+    const varKey = track.dataset.var;
+    if (varKey) {
+      const valEl = document.getElementById(`va-${varKey}`);
+      if (valEl) valEl.textContent = val;
+    } else {
+      const subVal = track.parentElement.querySelector('.sub-value');
+      if (subVal) subVal.textContent = val;
+    }
+  }
+
+  gui.addEventListener('mousedown', e => {
+    const track = e.target.closest('.sub-slider-track');
+    if (!track) return;
+    e.preventDefault();
+    const fill = track.querySelector('.sub-slider-fill');
+    if (!fill) return;
+    applySlider(fill, track, e);
+
+    function move(ev) { applySlider(fill, track, ev); }
+    function up() { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  });
+
+  // ========== SUB-MODE SELECT ==========
+  gui.addEventListener('click', e => {
+    const item = e.target.closest('.sub-mode-item');
+    if (!item) return;
+    const parent = item.parentElement;
+    parent.querySelectorAll('.sub-mode-item').forEach(el => el.classList.remove('active'));
+    item.classList.add('active');
+  });
+
+  // ========== COLOR SELECT ==========
+  gui.addEventListener('click', e => {
+    const dot = e.target.closest('.color-dot');
+    if (!dot) return;
+    const row = dot.closest('.color-row');
+    row.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+    dot.classList.add('active');
+  });
+
+  // ========== ARRAY ITEM ==========
+  gui.addEventListener('click', e => {
+    const item = e.target.closest('.array-item');
+    if (!item) return;
+    item.classList.toggle('on');
+  });
+
+  // ========== RIGHT-CLICK CONTEXT MENU ==========
+  let ctxTarget = null;
+  const ctxMenu = document.getElementById('ctx-menu');
+
+  gui.addEventListener('contextmenu', e => {
+    const mod = e.target.closest('.module');
+    if (!mod) return;
+    e.preventDefault();
+    ctxTarget = mod;
+    ctxMenu.style.left = e.clientX + 'px';
+    ctxMenu.style.top = e.clientY + 'px';
+    ctxMenu.classList.add('show');
+  });
+
+  document.addEventListener('click', e => {
+    if (!ctxMenu.contains(e.target)) ctxMenu.classList.remove('show');
+  });
+
+  ctxMenu.addEventListener('click', e => {
+    const item = e.target.closest('.ctx-item');
+    if (!item || !ctxTarget) return;
+    const action = item.dataset.ctx;
+    ctxMenu.classList.remove('show');
+
+    if (action === 'toggle') {
+      ctxTarget.classList.toggle('on');
+      const tog = ctxTarget.querySelector('.toggle');
+      if (tog) tog.classList.toggle('on');
+      updateArrayList();
+    } else if (action === 'expand') {
+      const name = ctxTarget.dataset.mod;
+      const sub = name ? document.querySelector(`.sub-options[data-mod-opt="${name}"]`) : null;
+      if (sub) sub.classList.toggle('open');
+    } else if (action === 'bind') {
+      const keybindEl = ctxTarget.querySelector('.keybind');
+      if (keybindEl) {
+        keybindEl.textContent = '...';
+        const handler = e => {
+          const key = e.key.toUpperCase();
+          if (key === 'ESCAPE') { keybindEl.textContent = '--'; }
+          else if (['SHIFT','CONTROL','ALT','META'].includes(key)) { /* ignore mods */ }
+          else { keybindEl.textContent = key; }
+          document.removeEventListener('keydown', handler);
+        };
+        document.addEventListener('keydown', handler);
+      }
+    } else if (action === 'reset') {
+      const on = ctxTarget.classList.contains('on');
+      if (!on) { ctxTarget.classList.add('on'); ctxTarget.querySelector('.toggle')?.classList.add('on'); }
+      updateArrayList();
+    }
+  });
+
+  // ========== ARRAYLIST HUD ==========
+  function updateArrayList() {
+    const container = document.getElementById('hud-arraylist');
+    const modules = document.querySelectorAll('.module.on');
+    const names = [];
+    modules.forEach(m => {
+      const label = m.querySelector('.mlabel');
+      if (!label || m.closest('.panel')?.dataset.tab === 'profiles') return;
+      names.push(label.textContent.replace(/[A-Z]$/,'').trim());
+    });
+    // deduplicate & reverse order (like real client)
+    const unique = [...new Set(names)].reverse();
+    container.innerHTML = unique.map(n => `<div class="al-item">${n}<span class="al-dot"></span></div>`).join('');
+  }
+
+  // ========== CLOSE ==========
+  document.getElementById('top-close').addEventListener('click', () => {
+    if (!confirm('退出 Client Optimizer？')) return;
+    stGui.classList.remove('show');
+    stInject.classList.remove('hidden');
+    injBar.style.width='0%'; si=0;
+    injStat.textContent=statuses[0][0];
+    interval = setInterval(tick, 320);
+  });
+
+  // ========== KEYBOARD SHORTCUTS ==========
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && stGui.classList.contains('show')) {
+      document.getElementById('top-close').click();
+    }
+  });
+
+  // ========== INIT: show combat panel ==========
+  document.querySelectorAll('.panel').forEach(p => {
+    if (p.dataset.tab !== 'combat') p.classList.add('hidden-panel');
+  });
+
+})();
+</script>
+</body>
+</html>
